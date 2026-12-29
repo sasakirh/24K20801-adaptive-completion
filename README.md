@@ -27,6 +27,9 @@ completes a synthetic 60 x 2000 matrix (condition 15, trial 1) in about half a m
     number of clusters: 31 34 36 38 39 39 39 39
     relative squared error on the missing entries, proposed method:    0.036176
 
+with the versions in `requirements.txt`. Other versions can give slightly different clusters; NumPy 1.20.1, SciPy 1.6.2 and
+PyTorch 2.2.2, for example, gave 38 clusters and an error of 0.038473.
+
 In your own code (`x` is a rows x columns array, `observed` a boolean array of the same shape; the values of `x` at the
 unobserved entries are not used, but they must be finite):
 
