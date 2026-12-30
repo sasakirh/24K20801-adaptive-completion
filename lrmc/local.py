@@ -223,6 +223,7 @@ class Local:
 
 def complete(X, x, obs, q, seed, every=50, start="one", aux="boundary", criterion="predicted", on_review=None):
     """Proposed method after the initial completion X (Algorithm 2). Only the observed entries of x are used.
+    info["seconds"] is the time of the local completion, without the initial completion.
     every: iterations between reviews. start: "one" (all columns in one cluster) or "fine" (split without the criterion).
     criterion: "predicted" (J) or "squares" (within-cluster sum of squares)."""
     sync(X)
@@ -251,7 +252,7 @@ def complete(X, x, obs, q, seed, every=50, start="one", aux="boundary", criterio
 
 
 def complete_fixed(X, obs, k, seed):
-    """Local completion with a fixed number of clusters."""
+    """Local completion with a fixed number of clusters, and its time without the initial completion."""
     sync(X)
     begin = time.perf_counter()
     state = Local(X, obs, seed)

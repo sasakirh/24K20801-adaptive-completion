@@ -76,9 +76,12 @@ trial is recomputed with `python run_trial.py CASE TRIAL METHOD`, where CASE is 
 The figures of the paper are illustrations and are not produced here.
 
 Columns of the results: `E` is the relative squared error on the missing entries, `k` the final number of clusters,
-`k_start` the number after the initial partition, `k_reviews` the numbers after the reviews, and `seconds` the time of the
-local completion (after the initial completion, which all variants share) or of an existing method including its selection of
-settings. In `main.csv`, `fixed_*` is the fixed number of clusters with the smallest error on the missing entries for the synthetic
+`k_start` the number after the initial partition, `k_reviews` the numbers after the reviews, and `seconds` the
+computation time. In `main.csv` it covers the initial and the local completion, for `fixed_*` with all candidates (one
+initial completion shared by the candidates, and for the real data a second one for the final run), and for an existing method
+also the selection of its settings; `mixture_seconds` includes the initial completion and all fits. In `interval.csv` it is the
+time of the local completion only, as in the paper. `run_trial.py` reports `seconds` in the same way, and in
+`initial_seconds` the part spent on the initial completion. In `main.csv`, `fixed_*` is the fixed number of clusters with the smallest error on the missing entries for the synthetic
 data (20 candidates, `sweep`), and the number chosen on held-out entries for the real data (`validation`). `plain_*`,
 `unequal_*` and `squares_*` are the controls. `mixture_*` is the completion by the Gaussian mixture chosen by BIC. An empty
 field means that VMC diverged (28 trials) or that the mixture was not timed on the same type of GPU. In `information_criteria.csv`,

@@ -1,7 +1,10 @@
 """One trial of one method. Prints a JSON record.
 Examples:  python run_trial.py 15 1 proposed
            python run_trial.py channel 3 validation --data data
-           python run_trial.py 10 1 interval --start fine --every 1"""
+           python run_trial.py 10 1 interval --start fine --every 1
+
+`seconds` includes the initial completion, as in the paper, except for the method 'interval', where it is the time of the
+local completion only. `initial_seconds` is the part spent on the initial completion."""
 import argparse
 import json
 import os
@@ -11,7 +14,7 @@ import numpy as np
 import torch
 
 from lrmc import data, llorma, mixture, neighbors, vmc
-from lrmc.local import complete, complete_fixed, initial, kmeans
+from lrmc.local import complete, complete_fixed, initial, kmeans, sync
 
 CONTROLS = {"proposed": {}, "plain": dict(aux="plain"), "unequal": dict(aux="unequal"), "squares": dict(criterion="squares")}
 RIVALS = ("nn", "tsnn", "vmc", "llorma", "matrixformer")
@@ -25,9 +28,12 @@ class Trial:
         self.device = a.device
 
     def start(self, observed):
-        """Input and initial completion from the given observed entries."""
+        """Input and initial completion from the given observed entries, and the time they took."""
+        begin = time.perf_counter()
         x = data.prepare(self.case, self.raw, observed)
-        return x, initial(x, observed, self.device), data.rate(self.case, observed, self.q)
+        X = initial(x, observed, self.device)
+        sync(X)
+        return x, X, data.rate(self.case, observed, self.q), time.perf_counter() - begin
 
     def seed(self, q, k=1):
         return data.kmeans_seed(self.case, self.a.trial, q, k)
@@ -36,14 +42,16 @@ class Trial:
         Z, seconds = complete_fixed(X, observed, k, self.seed(q, k))
         return Z.cpu().numpy(), seconds
 
-    def proposed(self, **options):
-        x, X, q = self.start(self.obs)
+    def proposed(self, local_only=False, **options):
+        x, X, q, first = self.start(self.obs)
         Z, info = complete(X, x, self.obs, q, self.seed(q), **options)
-        return dict(E=data.error(x, Z.cpu().numpy(), ~self.obs), **info)
+        if not local_only:
+            info["seconds"] += first
+        return dict(E=data.error(x, Z.cpu().numpy(), ~self.obs), initial_seconds=first, **info)
 
     def one_step(self):
         """At every review, one iteration with the old and with the revised partition from the same matrix."""
-        x, X, q = self.start(self.obs)
+        x, X, q, _ = self.start(self.obs)
         rows = []
 
         def compare(t, state, old, new, cost):
@@ -72,17 +80,18 @@ class Trial:
         """Choose the fixed number of clusters on held-out entries, then complete with all observed entries."""
         ks = data.counts(self.case, self.raw.shape)
         train = self.obs & ~self.hold
-        x, X, q = self.start(train)
+        x, X, q, first = self.start(train)
         errors, seconds = self.sweep(x, X, train, q, self.hold, ks)
         best = min(ks, key=lambda k: (errors[k], k))
-        x, X, q = self.start(self.obs)
+        x, X, q, second = self.start(self.obs)
         z, last = self.fixed(x, X, self.obs, q, best)
-        return dict(E=data.error(x, z, ~self.obs), k=best, seconds=seconds + last, validation=errors)
+        return dict(E=data.error(x, z, ~self.obs), k=best, seconds=first + seconds + second + last,
+                    initial_seconds=first + second, validation=errors)
 
     def mixture(self):
         """AIC and BIC over all numbers of clusters and covariance forms: E of the local completion with the chosen
         number, and E_mixture of the conditional mean under the chosen mixture."""
-        x, X, q = self.start(self.obs)
+        x, X, q, first = self.start(self.obs)
         put = lambda a: torch.as_tensor(a.T.copy(), dtype=torch.float64, device=self.device)
         Y, O, Z = put(np.where(self.obs, x, 0.)), put(self.obs), X.T.contiguous()
         n = self.obs.sum(1)
@@ -100,7 +109,7 @@ class Trial:
                     if rule not in best or rec[rule] < best[rule][0][rule]:
                         z = model.complete(R).T.cpu().numpy()
                         best[rule] = rec, data.error(x, z, ~self.obs)
-        out = dict(floor=self.a.floor, seconds=time.perf_counter() - begin, fits=records)
+        out = dict(floor=self.a.floor, seconds=first + time.perf_counter() - begin, initial_seconds=first, fits=records)
         for rule, (rec, e) in best.items():
             z, _ = self.fixed(x, X, self.obs, q, rec["k"])
             out[rule] = dict(k=rec["k"], kind=rec["kind"], r=rec["r"], E=data.error(x, z, ~self.obs), E_mixture=e)
@@ -174,15 +183,15 @@ def main():
     if a.method in CONTROLS:
         out = t.proposed(**CONTROLS[a.method])
     elif a.method == "interval":
-        out = t.proposed(every=a.every, start=a.start)
+        out = t.proposed(local_only=True, every=a.every, start=a.start)
     elif a.method == "one-step":
         out = t.one_step()
     elif a.method in ("fixed", "sweep"):
         ks = [a.k] if a.method == "fixed" else data.counts(t.case, t.raw.shape)
-        x, X, q = t.start(t.obs)
+        x, X, q, first = t.start(t.obs)
         errors, seconds = t.sweep(x, X, t.obs, q, ~t.obs, ks)
         k = min(ks, key=lambda k: (errors[k], k))
-        out = dict(E=errors[k], k=k, seconds=seconds, errors=errors)
+        out = dict(E=errors[k], k=k, seconds=first + seconds, initial_seconds=first, errors=errors)
     elif a.method in ("validation", "mixture", "score"):
         out = getattr(t, a.method)()
     else:
